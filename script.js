@@ -191,6 +191,7 @@ async function unlockVaultPhoto(id){
   }catch(error){console.error("Fable vault unlock:",error);showToast("Could not unlock this photo. The encrypted copy is still safe in your vault.");}
 }
 async function openPrivateVault(){
+  if(state.view==="vault"){ $("#sidebar").classList.remove("open"); return; }
   try{
     const key=await ensureVaultKey();if(!key)return;
     const records=await getVaultRecords(),unlocked=[];
