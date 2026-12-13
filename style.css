@@ -217,3 +217,15 @@
 .confirm-dialog .confirm-danger{background:var(--danger);border-color:var(--danger);color:#fff}
 .confirm-dialog .confirm-danger:hover{filter:brightness(.94)}
 @media(max-width:520px){.confirm-dialog form{padding:25px 21px}.confirm-dialog h2{font-size:21px}}
+
+/* Private Vault */
+.vault-dialog-copy{margin:-10px 0 20px;color:var(--muted);font-size:11px;line-height:1.7}
+.vault-password-dialog form>label{margin-top:13px}
+.vault-password-dialog input{margin-bottom:13px}
+.vault-password-error{min-height:16px;color:var(--danger);font-size:10px}
+.vault-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:24px 0 18px;padding:13px 15px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--muted);font-size:10px}
+.vault-toolbar span:last-child{color:var(--accent);font-weight:600}
+.vault-photo-actions{display:flex;justify-content:flex-end;margin-top:9px}
+.vault-photo-actions .secondary-button{font-size:9px}
+#viewer-lock[hidden]{display:none}
+@media(max-width:520px){.vault-toolbar{align-items:flex-start;flex-direction:column;gap:5px}}
