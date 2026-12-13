@@ -11,6 +11,7 @@ Fable is a responsive, browser-based photo gallery built with **HTML, CSS and va
 - **Albums** — Create collections and organize photos into them.
 - **Favorites** — Keep selected photos in a dedicated view.
 - **Recently Deleted** — Restore deleted photos or permanently remove them. Deleted items are retained for up to 30 days.
+- **Private Vault** — Lock uploaded photos with AES-GCM encryption. A password-derived key (PBKDF2/SHA-256) protects the image bytes stored in IndexedDB; the password itself is never stored. Photos are decrypted only while the vault is open.
 - **Search and sorting** — Find photos by filename or album, and sort by date or name.
 - **Grid and list layouts** — Switch between two ways to browse the library.
 - **Photo viewer** — Open photos, move between them, view file information and run a slideshow.
@@ -70,6 +71,7 @@ Fable is a frontend-only project. Uploaded image files are stored in IndexedDB i
 - Your uploaded images are not uploaded to a Fable application server.
 - Local browser storage is not cloud backup or cross-device synchronization.
 - Clearing the browser's site data can remove locally stored photos and preferences.
+- Private Vault passwords cannot be reset or recovered. Forgetting the password means the encrypted vault photos cannot be decrypted; keep the password safe.
 - The starter gallery uses sample images hosted by Unsplash; these are separate from your uploaded photos.
 
 ## Notes
