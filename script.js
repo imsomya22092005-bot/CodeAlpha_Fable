@@ -144,7 +144,7 @@ function askVaultPassword(mode){
   const dialog=$("#vault-password-dialog");$("#vault-password-form").reset();$("#vault-password-error").textContent="";
   $("#vault-dialog-title").textContent=mode==="create"?"Create your vault password":"Unlock your private vault";
   $("#vault-dialog-copy").textContent=mode==="create"?"Choose a password with at least 8 characters. Fable cannot recover it if you forget it.":"Enter your vault password to decrypt your private photos on this device.";
-  $("#vault-confirm-wrap").hidden=mode!=="create";$("#vault-password").autocomplete=mode==="create"?"new-password":"current-password";
+  $("#vault-confirm-wrap").hidden=mode!=="create";$("#vault-password-confirm").required=mode==="create";$("#vault-password-confirm").disabled=mode!=="create";$("#vault-password").autocomplete=mode==="create"?"new-password":"current-password";
   $("#vault-dialog-submit").textContent=mode==="create"?"Create vault":"Unlock vault";state.vaultPromptMode=mode;
   return new Promise(resolve=>{state.vaultPromptResolve=resolve;dialog.showModal();$("#vault-password").focus();});
 }
