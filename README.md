@@ -1,85 +1,94 @@
 # Fable — Your moments, kept close
 
-Fable is a responsive, browser-based photo gallery built with **HTML, CSS and vanilla JavaScript**. It brings everyday photo-library features into one place, with a focus on a clean interface, smooth interactions and device-local storage.
+Fable is a personal, browser-based photo gallery for collecting, organizing and revisiting your photos. It is built with **HTML, CSS and vanilla JavaScript**, with local-first storage and a password-protected Private Vault.
 
-**Live demo:** https://imagegallery-sable.vercel.app/
+<p align="center">
+  <a href="https://imagegallery-sable.vercel.app/"><strong>Open the live demo →</strong></a>
+</p>
 
-## Features
+## What you can do with Fable
 
-- **Photo library** — Add multiple images at once or drag and drop them into the gallery.
-- **Persistent photo storage** — Uploaded images are stored in the browser using IndexedDB, so they remain available after refreshes and reopening the site on the same browser.
-- **Albums** — Create collections and organize photos into them.
-- **Favorites** — Keep selected photos in a dedicated view.
-- **Recently Deleted** — Restore deleted photos or permanently remove them. Deleted items are retained for up to 30 days.
-- **Private Vault** — Lock uploaded photos with AES-GCM encryption. A password-derived key (PBKDF2/SHA-256) protects the image bytes stored in IndexedDB; the password itself is never stored. Photos are decrypted only while the vault is open.
-- **Search and sorting** — Find photos by filename or album, and sort by date or name.
-- **Grid and list layouts** — Switch between two ways to browse the library.
-- **Photo viewer** — Open photos, move between them, view file information and run a slideshow.
-- **On this day** — Revisit photos added on the same calendar date in earlier years.
-- **Places** — Add your own location labels to photos.
-- **Smart collections** — Group photos using their filenames, albums and image dimensions.
-- **Duplicate finder** — Compare image previews to identify possible visually similar photos.
-- **Responsive interface** — Layouts adapt to desktop, tablet and mobile screens.
-- **Light and dark appearance** — Choose the theme that suits you.
+- **Build a photo library** — Upload multiple images or drag and drop them into the gallery.
+- **Keep photos on your device** — Uploaded images are stored in IndexedDB and remain available in the same browser after refresh.
+- **Organize with albums** — Create named albums and add photos to collections.
+- **Save favourites** — Keep selected photos close in a dedicated view.
+- **Recover deleted photos** — Move photos to Recently Deleted, restore them, or permanently delete them. Items in the trash are retained for up to 30 days.
+- **Use the Private Vault** — Move photos into a password-protected vault. Photo data is encrypted with **AES-GCM (256-bit)**; the key is derived from the password using **PBKDF2 with SHA-256 (310,000 iterations)**.
+- **Find photos faster** — Search by filename or album and sort by date or name.
+- **Browse your way** — Switch between grid and list layouts, open the full-screen viewer, inspect photo details and start a slideshow.
+- **Revisit memories** — “On this day” finds photos added on the same calendar date in earlier years.
+- **Add place labels** — Attach your own location labels to photos; Fable does not guess their location.
+- **Explore smart collections** — Group photos using filenames, albums and image dimensions.
+- **Check for similar images** — The duplicate finder compares small image previews and reports possible visual matches.
+- **Make it yours** — Choose light or dark appearance and use the responsive layout on desktop, tablet and mobile.
 
-## Built with
+## Tech stack
 
-| Technology | Purpose |
+| Technology | How it is used |
 | --- | --- |
-| HTML5 | Page structure and semantic elements |
-| CSS3 | Layout, responsive styling, themes and animations |
-| JavaScript (Vanilla) | Gallery interactions and application logic |
-| IndexedDB | Persistent storage for uploaded image files |
-| Local Storage | Preferences and lightweight gallery metadata |
-| File API | Reading images selected by the user |
-| Drag and Drop API | Importing images by dropping files |
-| Canvas API | Generating image-preview hashes for similarity checks |
+| HTML5 | Page structure and accessible interface elements |
+| CSS3 | Layout, responsive styling, themes and transitions |
+| Vanilla JavaScript | Gallery features, interactions and application logic |
+| IndexedDB | Stores uploaded photo data and encrypted vault records in the browser |
+| Local Storage | Stores lightweight preferences and gallery metadata |
+| Web Crypto API | Derives the vault key and encrypts/decrypts private photo data |
+| File API & Drag and Drop API | Imports images from the user's device |
+| Canvas API | Creates image-preview hashes for similarity checks |
 
-No frontend framework or backend server is required.
+Fable is a frontend-only project. It does not require a separate application backend or frontend framework.
 
 ## Run locally
 
-1. Clone the repository:
+1. Clone this repository:
 
    ```bash
-   git clone https://github.com/imsomya22092005-bot/Image_Gallery.git
+   git clone https://github.com/imsomya22092005-bot/CodeAlpha_Fable.git
    ```
 
 2. Open the project folder:
 
    ```bash
-   cd Image_Gallery
+   cd CodeAlpha_Fable
    ```
 
-3. Open `index.html` in a browser, preferably using the VS Code **Live Server** extension.
+3. Start the site with the **Live Server** extension in VS Code, or serve the folder from a local development server.
+
+   You can also open `index.html` directly for basic browsing. A secure context such as HTTPS or localhost is recommended for browser cryptography features.
 
 ## Project structure
 
 ```text
-Image_Gallery/
-├── index.html   # Gallery structure and interface
-├── style.css    # Styling, themes, animations and responsive layouts
+CodeAlpha_Fable/
+├── index.html   # Gallery interface and page structure
+├── style.css    # Styling, themes and responsive layouts
 ├── script.js    # Gallery logic, interactions and browser storage
 ├── favicon.svg  # Fable browser icon
 └── README.md    # Project documentation
 ```
 
-## Storage and privacy
+## Storage & privacy
 
-Fable is a frontend-only project. Uploaded image files are stored in IndexedDB in the browser where they were added. Favorites, album names, theme preference and some gallery metadata use Local Storage.
+Fable is designed around local browser storage:
 
-- Your uploaded images are not uploaded to a Fable application server.
-- Local browser storage is not cloud backup or cross-device synchronization.
-- Clearing the browser's site data can remove locally stored photos and preferences.
-- Private Vault passwords cannot be reset or recovered. Forgetting the password means the encrypted vault photos cannot be decrypted; keep the password safe.
-- The starter gallery uses sample images hosted by Unsplash; these are separate from your uploaded photos.
+- Photos you upload are saved in IndexedDB on the browser and device you used. They are not uploaded to a Fable application server.
+- Albums, favourites, theme preference and other lightweight settings are stored in Local Storage.
+- Your library is **not cloud storage** and does not automatically sync across browsers or devices.
+- Clearing this site's browser data, removing the browser profile, or losing access to the device may permanently remove locally stored photos and settings. Keep separate backups of important images.
+- The Private Vault uses a password-derived encryption key. **Your vault password is not stored and cannot be reset or recovered.** If you forget it, the encrypted vault photos cannot be decrypted.
+- The starter gallery includes sample photos hosted by Unsplash. These examples are separate from photos you upload yourself.
 
-## Notes
+## A few implementation notes
 
-- Smart collections use available metadata and image dimensions; they do not use AI image recognition.
-- Duplicate finder reports possible visual matches, not guaranteed exact duplicates.
-- The 30-day Recently Deleted period is enforced when the local library is loaded.
+- Smart collections use available file information such as names, albums and image dimensions; they do not use AI image recognition.
+- Duplicate finder identifies *possible* visual matches from image previews. It is not a guaranteed exact-duplicate detector.
+- Place labels are entered by the user; Fable does not access GPS data to infer a photo's location.
+- Recently Deleted items are retained for up to 30 days.
+
+## Links
+
+- **Live demo:** https://imagegallery-sable.vercel.app/
+- **Source code:** https://github.com/imsomya22092005-bot/CodeAlpha_Fable
 
 ---
 
-Built with care using HTML, CSS and JavaScript.
+Built by **Somya Saloni** with HTML, CSS and JavaScript.
