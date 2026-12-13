@@ -186,6 +186,7 @@ async function unlockVaultPhoto(id){
     const blob=new Blob([photo.decryptedBytes],{type:photo.type||"application/octet-stream"});
     const restored={id:photo.id,name:photo.name,date:photo.date,size:photo.size,type:photo.type,album:photo.album,width:photo.width||0,height:photo.height||0,place:photo.place||"",blob,file:blob,demo:false};
     await savePhotoRecord(restored);await removeVaultRecord(id);
+    if(viewer.classList.contains("open"))closeViewer();
     if(photo.objectUrl)URL.revokeObjectURL(photo.src);state.vaultPhotos=state.vaultPhotos.filter(item=>item.id!==id);
     state.photos.push({...restored,src:URL.createObjectURL(blob),blob,file:blob,objectUrl:true});render();showToast("Photo unlocked and returned to your gallery.");
   }catch(error){console.error("Fable vault unlock:",error);showToast("Could not unlock this photo. The encrypted copy is still safe in your vault.");}
@@ -351,7 +352,7 @@ function renderAlbumChips(){
   if(state.quick==="recent")recent.classList.add("active");if(state.quick==="all"&&state.view==="photos")all.classList.add("active");
 }
 function makeChip(icon,label,action){const button=document.createElement("button");button.type="button";button.className="album-chip";const symbol=document.createElement("span");symbol.textContent=icon;button.append(symbol,document.createTextNode(label));button.addEventListener("click",action);return button;}
-function setView(view){if(state.isPlaying)stopSlideshow();if(state.view==="vault"&&view!=="vault")closePrivateVault();state.smartCategory=null;state.view=view;state.activeAlbum=null;state.quick="all";state.selectionMode=false;state.selected.clear();render();$("#sidebar").classList.remove("open");}
+function setView(view){if(state.isPlaying)stopSlideshow();if(state.view==="vault"&&view!=="vault"){if(viewer.classList.contains("open"))closeViewer();closePrivateVault();}state.smartCategory=null;state.view=view;state.activeAlbum=null;state.quick="all";state.selectionMode=false;state.selected.clear();render();$("#sidebar").classList.remove("open");}
 function toggleFavorite(id){state.favorites=state.favorites.includes(id)?state.favorites.filter(item=>item!==id):[...state.favorites,id];writeStorage("gallery-favorites",state.favorites);render();if(viewer.classList.contains("open"))updateViewer();}
 function toggleSelection(id){if(state.selected.has(id))state.selected.delete(id);else state.selected.add(id);state.selectionMode=true;render();}
 function openViewer(id,showDetails=false){const photos=getCurrentPhotos();const index=photos.findIndex(photo=>photo.id===id);if(index<0)return;state.currentIndex=index;state.lastFocus=document.activeElement;updateViewer();viewer.classList.remove("open");void viewer.offsetWidth;viewer.classList.add("open");viewer.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";if(showDetails)$("#details-panel").hidden=false;$("#viewer-close").focus();}
