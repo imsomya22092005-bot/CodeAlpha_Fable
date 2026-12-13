@@ -44,6 +44,7 @@ const state = {
   photos:starterPhotos.filter(photo=>!savedTrash.some(item=>item.id===photo.id)), deletedPhotos:starterPhotos.filter(photo=>savedTrash.some(item=>item.id===photo.id)).map(photo=>({...photo,deletedAt:savedTrash.find(item=>item.id===photo.id).deletedAt})), view:"photos", quick:"all", query:"", sort:"newest",
   favorites:readStorage("gallery-favorites",[]), albums:readStorage("gallery-albums",["Camera","Screenshots","Downloads"]),
   selected:new Set(), selectionMode:false, currentIndex:0, layout:"grid", lastFocus:null,
+  vaultKey:null, vaultPhotos:[], vaultPromptResolve:null, vaultPromptMode:null,
   theme:readStorage("gallery-theme","light"), activeAlbum:null, smartCategory:null, isPlaying:false, slideshowTimer:null, duplicateGroups:[]
 };
 let toastTimer;
@@ -52,13 +53,13 @@ function readStorage(key,fallback){try{const value=JSON.parse(localStorage.getIt
 function writeStorage(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch(error){showToast("Browser storage is full. Some changes may not be saved.");}}
 
 const DB_NAME="FableDB";
-const DB_VERSION=1;
+const DB_VERSION=2
 let galleryDB=null;
 function openGalleryDB(){
   return new Promise((resolve,reject)=>{
     if(!("indexedDB" in window)){reject(new Error("IndexedDB is not available in this browser."));return;}
     const request=indexedDB.open(DB_NAME,DB_VERSION);
-    request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains("photos"))db.createObjectStore("photos",{keyPath:"id"});};
+    request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains("photos"))db.createObjectStore("photos",{keyPath:"id"});if(!db.objectStoreNames.contains("vault"))db.createObjectStore("vault",{keyPath:"id"});if(!db.objectStoreNames.contains("settings"))db.createObjectStore("settings",{keyPath:"id"});};
     request.onsuccess=()=>{galleryDB=request.result;galleryDB.onversionchange=()=>galleryDB.close();resolve(galleryDB);};
     request.onerror=()=>reject(request.error||new Error("Could not open the photo library."));
   });
@@ -96,6 +97,21 @@ function savePhotoRecords(photos){
     return null;
   });
 }
+function runStoreTransaction(storeName,mode,action){
+  return new Promise((resolve,reject)=>{
+    if(!galleryDB){reject(new Error("Photo storage is not ready."));return;}
+    const transaction=galleryDB.transaction(storeName,mode),store=transaction.objectStore(storeName);
+    let request;try{request=action(store);}catch(error){reject(error);return;}
+    transaction.oncomplete=()=>resolve(request?.result);
+    transaction.onerror=()=>reject(transaction.error||new Error("Private storage failed."));
+    transaction.onabort=()=>reject(transaction.error||new Error("Private storage was interrupted."));
+  });
+}
+function getVaultSettings(){return runStoreTransaction("settings","readonly",store=>store.get("vault-settings"));}
+function saveVaultSettings(settings){return runStoreTransaction("settings","readwrite",store=>store.put(settings));}
+function getVaultRecords(){return runStoreTransaction("vault","readonly",store=>store.getAll());}
+function saveVaultRecord(record){return runStoreTransaction("vault","readwrite",store=>store.put(record));}
+function removeVaultRecord(id){return runStoreTransaction("vault","readwrite",store=>store.delete(id));}
 function removePhotoRecord(id){return runPhotoTransaction("readwrite",store=>store.delete(id));}
 function getAllPhotoRecords(){return runPhotoTransaction("readonly",store=>store.getAll());}
 async function loadSavedPhotos(){
@@ -109,12 +125,90 @@ async function loadSavedPhotos(){
     else state.photos.push(photo);
   }
 }
+async function deriveVaultKey(password,salt){
+  const material=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function createVaultSettings(password){
+  const salt=crypto.getRandomValues(new Uint8Array(16)),key=await deriveVaultKey(password,salt),iv=crypto.getRandomValues(new Uint8Array(12));
+  const verifier=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode("FABLE_PRIVATE_VAULT_OK"));
+  await saveVaultSettings({id:"vault-settings",salt,checkIv:iv,verifier});state.vaultKey=key;return key;
+}
+async function verifyVaultPassword(password,settings){
+  const key=await deriveVaultKey(password,settings.salt);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:settings.checkIv},key,settings.verifier);
+  if(new TextDecoder().decode(plain)!=="FABLE_PRIVATE_VAULT_OK")throw new Error("Incorrect password.");
+  state.vaultKey=key;return key;
+}
+function askVaultPassword(mode){
+  const dialog=$("#vault-password-dialog");$("#vault-password-form").reset();$("#vault-password-error").textContent="";
+  $("#vault-dialog-title").textContent=mode==="create"?"Create your vault password":"Unlock your private vault";
+  $("#vault-dialog-copy").textContent=mode==="create"?"Choose a password with at least 8 characters. Fable cannot recover it if you forget it.":"Enter your vault password to decrypt your private photos on this device.";
+  $("#vault-confirm-wrap").hidden=mode!=="create";$("#vault-password").autocomplete=mode==="create"?"new-password":"current-password";
+  $("#vault-dialog-submit").textContent=mode==="create"?"Create vault":"Unlock vault";state.vaultPromptMode=mode;
+  return new Promise(resolve=>{state.vaultPromptResolve=resolve;dialog.showModal();$("#vault-password").focus();});
+}
+async function handleVaultPasswordSubmit(event){
+  event.preventDefault();const password=$("#vault-password").value,mode=state.vaultPromptMode;
+  try{
+    if(mode==="create"){
+      if(password.length<8)throw new Error("Use at least 8 characters.");
+      if(password!==$("#vault-password-confirm").value)throw new Error("The passwords do not match.");
+      await createVaultSettings(password);
+    }else{
+      const settings=await getVaultSettings();if(!settings)throw new Error("Vault setup was not found.");
+      await verifyVaultPassword(password,settings);
+    }
+    const resolve=state.vaultPromptResolve;state.vaultPromptResolve=null;$("#vault-password-dialog").close();resolve?.(state.vaultKey);
+  }catch(error){$("#vault-password-error").textContent=error.name==="OperationError"?"Incorrect password. Try again.":error.message||"Could not unlock the vault.";}
+}
+async function ensureVaultKey(){
+  if(state.vaultKey)return state.vaultKey;
+  const settings=await getVaultSettings();return askVaultPassword(settings?"unlock":"create");
+}
+async function lockPhoto(id){
+  const photo=state.photos.find(item=>item.id===id);if(!photo)return;
+  if(photo.demo){showToast("Only your uploaded photos can be locked.");return;}
+  try{
+    const key=await ensureVaultKey();if(!key)return;
+    const blob=photo.file||photo.blob;if(!blob)throw new Error("The original image file is unavailable.");
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,await blob.arrayBuffer());
+    await saveVaultRecord({id:photo.id,name:photo.name,date:photo.date,size:photo.size,type:photo.type,album:photo.album,width:photo.width||0,height:photo.height||0,place:photo.place||"",iv,ciphertext,lockedAt:Date.now()});
+    await removePhotoRecord(photo.id);
+    state.photos=state.photos.filter(item=>item.id!==photo.id);if(photo.objectUrl)URL.revokeObjectURL(photo.src);
+    if(viewer.classList.contains("open"))closeViewer();render();showToast("Photo encrypted and moved to your Private Vault.");
+  }catch(error){console.error("Fable vault lock:",error);showToast(error.message||"Could not lock this photo. Your original is still in the gallery.");}
+}
+async function unlockVaultPhoto(id){
+  const photo=state.vaultPhotos.find(item=>item.id===id);if(!photo||!state.vaultKey)return;
+  try{
+    const blob=new Blob([photo.decryptedBytes],{type:photo.type||"application/octet-stream"});
+    const restored={id:photo.id,name:photo.name,date:photo.date,size:photo.size,type:photo.type,album:photo.album,width:photo.width||0,height:photo.height||0,place:photo.place||"",blob,file:blob,demo:false};
+    await savePhotoRecord(restored);await removeVaultRecord(id);
+    if(photo.objectUrl)URL.revokeObjectURL(photo.src);state.vaultPhotos=state.vaultPhotos.filter(item=>item.id!==id);
+    state.photos.push({...restored,src:URL.createObjectURL(blob),blob,file:blob,objectUrl:true});render();showToast("Photo unlocked and returned to your gallery.");
+  }catch(error){console.error("Fable vault unlock:",error);showToast("Could not unlock this photo. The encrypted copy is still safe in your vault.");}
+}
+async function openPrivateVault(){
+  try{
+    const key=await ensureVaultKey();if(!key)return;
+    const records=await getVaultRecords(),unlocked=[];
+    for(const record of records||[]){
+      try{const bytes=await crypto.subtle.decrypt({name:"AES-GCM",iv:record.iv},key,record.ciphertext);const blob=new Blob([bytes],{type:record.type||"application/octet-stream"});unlocked.push({...record,src:URL.createObjectURL(blob),objectUrl:true,decryptedBytes:bytes});}
+      catch(error){console.error("Fable vault item could not be decrypted:",record.id);}
+    }
+    state.vaultPhotos=unlocked;state.smartCategory=null;state.view="vault";state.activeAlbum=null;state.quick="all";state.selectionMode=false;state.selected.clear();render();$("#sidebar").classList.remove("open");
+  }catch(error){console.error("Fable vault:",error);showToast("Could not open the Private Vault.");}
+}
+function closePrivateVault(){state.vaultPhotos.forEach(photo=>{if(photo.objectUrl)URL.revokeObjectURL(photo.src);});state.vaultPhotos=[];state.vaultKey=null;}
 function showToast(message){const toast=$("#toast");toast.textContent=message;toast.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.classList.remove("show"),2400);}
 function askConfirmation(title,message,confirmLabel="Delete"){const dialog=$("#confirm-dialog");$("#confirm-title").textContent=title;$("#confirm-message").textContent=message;$("#confirm-action").textContent=confirmLabel;dialog.returnValue="";return new Promise(resolve=>{dialog.addEventListener("close",()=>resolve(dialog.returnValue==="confirm"),{once:true});dialog.showModal();});}
 function getLocalDateString(date=new Date()){const year=date.getFullYear();const month=String(date.getMonth()+1).padStart(2,"0");const day=String(date.getDate()).padStart(2,"0");return year+"-"+month+"-"+day;}
 function formatDate(value){return new Intl.DateTimeFormat("en",{day:"numeric",month:"short",year:"numeric"}).format(new Date(value+"T12:00:00"));}
 function formatSize(bytes){if(!bytes)return "Sample image";const units=["B","KB","MB","GB"];const index=Math.min(Math.floor(Math.log(bytes)/Math.log(1024)),3);return (bytes/1024**index).toFixed(index?1:0)+" "+units[index];}
 function getCurrentPhotos(){
+  if(state.view==="vault")return [...state.vaultPhotos];
   if(state.view==="trash")return [...state.deletedPhotos].sort((a,b)=>b.deletedAt-a.deletedAt);
   let list=[...state.photos];
   if(state.view==="favorites")list=list.filter(photo=>state.favorites.includes(photo.id));
@@ -140,7 +234,7 @@ function createPhotoCard(photo,index){
   info.append(text,more);card.append(select,open,favorite,info);return card;
 }
 function render(){
-  const featureViews=["on-this-day","places","smart","duplicates","slideshow"];
+  const featureViews=["on-this-day","places","smart","duplicates","slideshow","vault"];
   const featurePanel=$("#feature-panel");
   const isFeature=featureViews.includes(state.view);
   featurePanel.hidden=!isFeature;
@@ -256,7 +350,7 @@ function renderAlbumChips(){
   if(state.quick==="recent")recent.classList.add("active");if(state.quick==="all"&&state.view==="photos")all.classList.add("active");
 }
 function makeChip(icon,label,action){const button=document.createElement("button");button.type="button";button.className="album-chip";const symbol=document.createElement("span");symbol.textContent=icon;button.append(symbol,document.createTextNode(label));button.addEventListener("click",action);return button;}
-function setView(view){if(state.isPlaying)stopSlideshow();state.smartCategory=null;state.view=view;state.activeAlbum=null;state.quick="all";state.selectionMode=false;state.selected.clear();render();$("#sidebar").classList.remove("open");}
+function setView(view){if(state.isPlaying)stopSlideshow();if(state.view==="vault"&&view!=="vault")closePrivateVault();state.smartCategory=null;state.view=view;state.activeAlbum=null;state.quick="all";state.selectionMode=false;state.selected.clear();render();$("#sidebar").classList.remove("open");}
 function toggleFavorite(id){state.favorites=state.favorites.includes(id)?state.favorites.filter(item=>item!==id):[...state.favorites,id];writeStorage("gallery-favorites",state.favorites);render();if(viewer.classList.contains("open"))updateViewer();}
 function toggleSelection(id){if(state.selected.has(id))state.selected.delete(id);else state.selected.add(id);state.selectionMode=true;render();}
 function openViewer(id,showDetails=false){const photos=getCurrentPhotos();const index=photos.findIndex(photo=>photo.id===id);if(index<0)return;state.currentIndex=index;state.lastFocus=document.activeElement;updateViewer();viewer.classList.remove("open");void viewer.offsetWidth;viewer.classList.add("open");viewer.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";if(showDetails)$("#details-panel").hidden=false;$("#viewer-close").focus();}
@@ -265,6 +359,7 @@ function updateViewer(){
   const photo=getCurrentPhotos()[state.currentIndex];if(!photo)return;
   const viewerImage=$("#viewer-image");viewerImage.classList.remove("photo-changing");void viewerImage.offsetWidth;viewerImage.classList.add("photo-changing");viewerImage.src=photo.src;$("#viewer-image").alt=photo.name;$("#viewer-name").textContent=photo.name;$("#viewer-position").textContent=(state.currentIndex+1)+" of "+getCurrentPhotos().length;$("#viewer-caption").textContent=photo.album+" · "+formatDate(photo.date);
   const favorite=$("#viewer-favorite");favorite.textContent=state.favorites.includes(photo.id)?"♥":"♡";favorite.setAttribute("aria-label",state.favorites.includes(photo.id)?"Remove from favorites":"Add to favorites");
+  const vaultButton=$("#viewer-lock");if(vaultButton){vaultButton.hidden=photo.demo;vaultButton.textContent=state.view==="vault"?"↗":"⌑";vaultButton.title=state.view==="vault"?"Unlock photo to gallery":"Lock photo";vaultButton.setAttribute("aria-label",vaultButton.title);}
   $("#detail-name").textContent=photo.name;$("#detail-date").textContent=formatDate(photo.date);$("#detail-size").textContent=formatSize(photo.size);$("#detail-type").textContent=photo.type||"Unknown";
   if(photo.width&&photo.height)$("#detail-dimensions").textContent=photo.width+" × "+photo.height+" px";else{$("#detail-dimensions").textContent="Loading…";const image=new Image();image.onload=()=>{$("#detail-dimensions").textContent=image.naturalWidth+" × "+image.naturalHeight+" px";};image.src=photo.src;}
 }
@@ -283,16 +378,22 @@ function toggleSlideshow(){
   state.isPlaying=true;$("#slideshow-toggle").textContent="Ⅱ";$("#slideshow-toggle").setAttribute("aria-label","Pause slideshow");
   state.slideshowTimer=setInterval(()=>stepViewer(1),3500);
 }
-function featureTitle(view){return ({"on-this-day":"On this day",places:"Places",smart:"Smart collections",duplicates:"Duplicate finder",slideshow:"Slideshow"})[view]||"Fable";}
+function featureTitle(view){return ({"on-this-day":"On this day",places:"Places",smart:"Smart collections",duplicates:"Duplicate finder",slideshow:"Slideshow",vault:"Private Vault"})[view]||"Fable";}
 function makeFeatureHeader(kicker,title,copy){return '<div class="feature-intro"><p class="eyebrow">'+kicker+'</p><h2>'+title+'</h2><p>'+copy+'</p></div>';}
 function renderFeaturePage(){
   const panel=$("#feature-panel");panel.replaceChildren();
   const heading=document.createElement("div");
   const title=featureTitle(state.view);
   $("#page-title").textContent=title+".";
-  $("#page-subtitle").textContent=({ "on-this-day":"A little look back at moments from this date.","places":"Your memories, gathered by the places you tag.","smart":"Collections suggested from your photo details.","duplicates":"Find photos that look almost the same.","slideshow":"Sit back and let your memories play."})[state.view];
+  $("#page-subtitle").textContent=({ "on-this-day":"A little look back at moments from this date.","places":"Your memories, gathered by the places you tag.","smart":"Collections suggested from your photo details.","duplicates":"Find photos that look almost the same.","slideshow":"Sit back and let your memories play.","vault":"A quieter place for the photos you keep private."})[state.view];
   $("#date-label").textContent="A LITTLE SOMETHING EXTRA";
-  const photos=state.photos;
+  const photos=state.view==="vault"?state.vaultPhotos:state.photos;
+  if(state.view==="vault"){
+    panel.innerHTML=makeFeatureHeader("JUST FOR YOU","A little space of your own","Your private photos are decrypted only while this vault is open. Close it to clear them from this session.")+'<div class="vault-toolbar"><span>'+photos.length+' encrypted photo'+(photos.length===1?"":"s")+'</span><span>Protected with AES-GCM</span></div><div class="feature-photo-grid" id="vault-photo-grid"></div>';
+    const target=$("#vault-photo-grid");
+    photos.forEach(photo=>{const card=createPhotoCard(photo);const actions=document.createElement("div");actions.className="vault-photo-actions";const unlock=document.createElement("button");unlock.type="button";unlock.className="secondary-button";unlock.textContent="Unlock to gallery";unlock.addEventListener("click",()=>unlockVaultPhoto(photo.id));actions.append(unlock);card.append(actions);target.append(card);});
+    if(!photos.length)target.innerHTML='<p class="feature-empty">Your private space is empty. Open a photo from your gallery and choose “Lock photo” to keep it here.</p>';
+  }
   if(state.view==="on-this-day"){
     const today=new Date();const matches=photos.filter(p=>{const d=new Date(p.date+"T12:00:00");return d.getMonth()===today.getMonth()&&d.getDate()===today.getDate();});
     panel.innerHTML=makeFeatureHeader("A MOMENT FROM THIS DATE","On this day","Photos added on this calendar date, across your library.")+
@@ -467,7 +568,7 @@ function setupDropZone(){
   document.addEventListener("dragover",event=>{if(event.dataTransfer?.types.includes("Files"))event.preventDefault();});
   document.addEventListener("drop",event=>{if(!event.dataTransfer?.files.length)return;event.preventDefault();dragDepth=0;$("#drop-overlay").classList.remove("visible");addFiles(event.dataTransfer.files);});
 }
-document.querySelectorAll(".nav-item").forEach(button=>button.addEventListener("click",()=>setView(button.dataset.view)));
+document.querySelectorAll(".nav-item").forEach(button=>button.addEventListener("click",()=>{if(button.dataset.view==="vault")openPrivateVault();else setView(button.dataset.view);}));
 $("#upload-trigger").addEventListener("click",()=>fileInput.click());$("#empty-upload").addEventListener("click",()=>fileInput.click());fileInput.addEventListener("change",event=>addFiles(event.target.files));
 searchInput.addEventListener("input",()=>{state.query=searchInput.value;render();});
 $("#sort-select").addEventListener("change",event=>{state.sort=event.target.value;render();});
@@ -481,9 +582,14 @@ document.querySelectorAll(".view-toggle").forEach(button=>button.addEventListene
 $("#viewer-close").addEventListener("click",closeViewer);$("#slideshow-toggle").addEventListener("click",toggleSlideshow);$("#viewer-prev").addEventListener("click",()=>stepViewer(-1));$("#viewer-next").addEventListener("click",()=>stepViewer(1));
 $("#viewer-favorite").addEventListener("click",()=>{const photo=getCurrentPhotos()[state.currentIndex];if(photo)toggleFavorite(photo.id);});
 $("#viewer-details-toggle").addEventListener("click",()=>{$("#details-panel").hidden=!$("#details-panel").hidden;});
+$("#viewer-lock").addEventListener("click",()=>{const photo=getCurrentPhotos()[state.currentIndex];if(!photo)return;if(state.view==="vault")unlockVaultPhoto(photo.id);else lockPhoto(photo.id);});
 $("#details-close").addEventListener("click",()=>{$("#details-panel").hidden=true;});
 $("#viewer-delete").addEventListener("click",async()=>{const photo=getCurrentPhotos()[state.currentIndex];if(!photo)return;const permanent=state.view==="trash";const confirmed=await askConfirmation(permanent?"Delete permanently?":"Move to Recently Deleted?",permanent?"“"+photo.name+"” will be removed for good. This cannot be undone.":"“"+photo.name+"” will be moved to Recently Deleted. You can restore it later.",permanent?"Delete permanently":"Move to trash");if(confirmed){if(permanent)permanentlyDeletePhotos([photo.id]);else deletePhotos([photo.id]);}});
 $("#album-form").addEventListener("submit",createAlbum);
+$("#vault-password-form").addEventListener("submit",handleVaultPasswordSubmit);
+$("#vault-dialog-close").addEventListener("click",()=>$("#vault-password-dialog").close());
+$("#vault-dialog-cancel").addEventListener("click",()=>$("#vault-password-dialog").close());
+$("#vault-password-dialog").addEventListener("close",()=>{if(state.vaultPromptResolve){const resolve=state.vaultPromptResolve;state.vaultPromptResolve=null;resolve(null);}});
 document.addEventListener("keydown",event=>{if(viewer.classList.contains("open")){if(event.key==="Escape")closeViewer();if(event.key==="ArrowRight")stepViewer(1);if(event.key==="ArrowLeft")stepViewer(-1);}else if(event.key==="Escape"){$("#sidebar").classList.remove("open");}});
 async function initializeFable(){
   try{await openGalleryDB();await loadSavedPhotos();}
