@@ -193,6 +193,7 @@ async function unlockVaultPhoto(id){
 }
 async function openPrivateVault(){
   if(state.view==="vault"){ $("#sidebar").classList.remove("open"); return; }
+  state.vaultKey=null;
   try{
     const key=await ensureVaultKey();if(!key)return;
     const records=await getVaultRecords(),unlocked=[];
